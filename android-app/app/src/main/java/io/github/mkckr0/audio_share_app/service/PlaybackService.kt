@@ -21,8 +21,11 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.service.quicksettings.TileService
 import android.util.Log
+import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.annotation.OptIn
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.media3.common.Player
@@ -68,6 +71,14 @@ class PlaybackService : MediaSessionService() {
     private var mediaButtonsDisabled = false
 
     private var releaseSessionJob: Job? = null
+
+    // Some Bluetooth stacks deliver a single button press more than once (a
+    // PLAY/PAUSE pair plus a PLAY_PAUSE toggle, or the same key both through the
+    // session and the service receiver). Each extra event toggles playback again,
+    // so a pause is immediately undone. This app has no next/previous tracks, so
+    // media key downs arriving within the system double-tap window are duplicates
+    // and are dropped.
+    private var lastMediaButtonDownElapsed = 0L
 
     companion object {
         const val ACTION_STOP_SERVICE = "action_stop_service"
@@ -192,6 +203,21 @@ class PlaybackService : MediaSessionService() {
                         // Consume the event so it is not dispatched to the player
                         Log.d(tag, "onMediaButtonEvent ignored (disabled in settings)")
                         return true
+                    }
+                    @Suppress("DEPRECATION")
+                    val keyEvent = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                    if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastMediaButtonDownElapsed <
+                            ViewConfiguration.getDoubleTapTimeout()
+                        ) {
+                            Log.d(
+                                tag,
+                                "onMediaButtonEvent dropped duplicate (keycode=${keyEvent.keyCode})"
+                            )
+                            return true
+                        }
+                        lastMediaButtonDownElapsed = now
                     }
                     return super.onMediaButtonEvent(session, controller, intent)
                 }
