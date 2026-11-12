@@ -28,6 +28,7 @@ import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Info
@@ -97,6 +98,17 @@ fun SettingsScreen() {
                 key = AppSettingsKeys.START_PLAYBACK_WHEN_APP_START,
                 title = context.getString(R.string.label_auto_start_when_app_starts),
                 defaultValue = context.getBoolean(R.bool.default_start_playback_when_app_start)
+            )
+        }
+
+        PreferenceCategory(context.getString(R.string.label_media_buttons)) {
+            SwitchPreference(
+                icon = Icons.Default.BluetoothAudio,
+                key = AppSettingsKeys.DISABLE_BLUETOOTH_MEDIA_BUTTONS,
+                title = context.getString(R.string.label_disable_bluetooth_media_buttons),
+                defaultValue = context.getBoolean(R.bool.default_disable_bluetooth_media_buttons),
+                summaryOn = context.getString(R.string.label_bluetooth_media_buttons_ignored),
+                summaryOff = context.getString(R.string.label_bluetooth_media_buttons_control_playback),
             )
         }
 

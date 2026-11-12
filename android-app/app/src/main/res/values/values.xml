@@ -17,6 +17,7 @@
     <bool name="default_dynamic_color_from_wallpaper" translatable="false">false</bool>
     <string name="default_dynamic_color_from_seed_color" translatable="false">#63A002</string>
     <bool name="default_auto_check_for_update" translatable="false">false</bool>
+    <bool name="default_disable_bluetooth_media_buttons" translatable="false">false</bool>
 
     <!-- URLs -->
     <string name="project_url" translatable="false">https://github.com/outusuke/audio-share-plus</string>

@@ -26,6 +26,10 @@
     <string name="label_auto_start">Auto Start</string>
     <string name="label_auto_start_when_system_boots">Auto start playback when system boots</string>
     <string name="label_auto_start_when_app_starts">Auto start playback when app starts</string>
+    <string name="label_media_buttons">Media buttons</string>
+    <string name="label_disable_bluetooth_media_buttons">Ignore Bluetooth media buttons</string>
+    <string name="label_bluetooth_media_buttons_ignored">Bluetooth buttons won\'t control this app</string>
+    <string name="label_bluetooth_media_buttons_control_playback">Bluetooth buttons control playback</string>
     <string name="label_ignored">Ignored</string>
     <string name="label_not_ignored">Not ignored</string>
     <string name="label_battery_optimization">Battery optimization</string>

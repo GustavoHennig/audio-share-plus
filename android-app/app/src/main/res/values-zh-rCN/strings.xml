@@ -26,6 +26,10 @@
     <string name="label_auto_start">自动开始</string>
     <string name="label_auto_start_when_system_boots">当系统启动时自动播放</string>
     <string name="label_auto_start_when_app_starts">当应用启动时自动播放</string>
+    <string name="label_media_buttons">媒体按键</string>
+    <string name="label_disable_bluetooth_media_buttons">忽略蓝牙媒体按键</string>
+    <string name="label_bluetooth_media_buttons_ignored">蓝牙按键不会控制本应用</string>
+    <string name="label_bluetooth_media_buttons_control_playback">蓝牙按键可控制播放</string>
     <string name="label_ignored">已忽略</string>
     <string name="label_not_ignored">未忽略</string>
     <string name="label_battery_optimization">电池优化</string>

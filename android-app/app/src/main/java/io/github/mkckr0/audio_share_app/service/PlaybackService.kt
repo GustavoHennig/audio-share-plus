@@ -24,6 +24,7 @@ import android.os.Bundle
 import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
@@ -40,13 +41,27 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import io.github.mkckr0.audio_share_app.model.AppSettingsKeys
+import io.github.mkckr0.audio_share_app.model.appSettingsDataStore
 import io.github.mkckr0.audio_share_app.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
 
     private val tag = PlaybackService::class.simpleName
 
     private var mediaSession: MediaSession? = null
+
+    private val scope: CoroutineScope = MainScope()
+
+    // When enabled, media button events (e.g. play/pause from a Bluetooth headset)
+    // are consumed by the session callback and never reach the player.
+    @Volatile
+    private var mediaButtonsDisabled = false
 
     companion object {
         const val ACTION_STOP_SERVICE = "action_stop_service"
@@ -58,6 +73,16 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         Log.d(tag, "onCreate")
         super.onCreate()
+        scope.launch {
+            appSettingsDataStore.data
+                .map {
+                    it[booleanPreferencesKey(AppSettingsKeys.DISABLE_BLUETOOTH_MEDIA_BUTTONS)] ?: false
+                }
+                .collect {
+                    Log.d(tag, "mediaButtonsDisabled=$it")
+                    mediaButtonsDisabled = it
+                }
+        }
         mediaSession = MediaSession.Builder(this, AudioPlayer(this))
             .setSessionActivity(
                 PendingIntent.getActivity(
@@ -125,6 +150,19 @@ class PlaybackService : MediaSessionService() {
                     super.onDisconnected(session, controller)
                 }
 
+                override fun onMediaButtonEvent(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    intent: Intent
+                ): Boolean {
+                    if (mediaButtonsDisabled) {
+                        // Consume the event so it is not dispatched to the player
+                        Log.d(tag, "onMediaButtonEvent ignored (disabled in settings)")
+                        return true
+                    }
+                    return super.onMediaButtonEvent(session, controller, intent)
+                }
+
                 override fun onPlaybackResumption(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo
@@ -145,6 +183,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Log.d(tag, "onDestroy")
+        scope.cancel()
         mediaSession?.run {
             player.release()
             release()
