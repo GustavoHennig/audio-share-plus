@@ -107,14 +107,16 @@ fun HomeScreen(viewModel: HomeScreenViewModel = viewModel()) {
                     OutlinedTextField(
                         value = host,
                         onValueChange = {
-                            if (it.isEmpty() || !it.contains(Regex("\\s"))) {
-                                host = it
-                            }
+                            // Strip invalid characters instead of rejecting the whole change:
+                            // rejecting an update mid-composition desyncs the IME and drops
+                            // subsequent keystrokes (e.g. a '.' typed after a rejected space).
+                            host = it.filterNot(Char::isWhitespace)
                         },
                         enabled = !started,
                         isError = isHostError,
                         label = { Text(context.getString(R.string.label_host)) },
                         modifier = Modifier.weight(0.7f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                     OutlinedTextField(
                         value = port,
