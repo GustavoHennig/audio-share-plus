@@ -56,10 +56,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.text.isDigitsOnly
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.common.Player
 import io.github.mkckr0.audio_share_app.R
 import io.github.mkckr0.audio_share_app.service.AudioPlayer
 import io.github.mkckr0.audio_share_app.service.DiscoveredServer
@@ -79,7 +77,7 @@ fun HomeScreen(viewModel: HomeScreenViewModel = viewModel()) {
         is UiState.Success -> {
             var host by remember(uiState.host) { mutableStateOf(uiState.host) }
             var port by remember(uiState.port) { mutableStateOf(uiState.port.toString()) }
-            var started by remember { mutableStateOf(false) }
+            val started = activity.playbackStarted
             var scanning by remember { mutableStateOf(false) }
             var foundServers by remember { mutableStateOf<List<DiscoveredServer>?>(null) }
             val isHostError by remember { derivedStateOf {
@@ -224,27 +222,6 @@ fun HomeScreen(viewModel: HomeScreenViewModel = viewModel()) {
                         }
                     },
                 )
-            }
-
-            LifecycleStartEffect(true) {
-                val listener = object : Player.Listener {
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                        started = playWhenReady
-                    }
-                }
-
-                scope.launch {
-                    activity.awaitMediaController().run {
-                        started = playWhenReady
-                        addListener(listener)
-                    }
-                }
-
-                onStopOrDispose {
-                    scope.launch {
-                        activity.awaitMediaController().removeListener(listener)
-                    }
-                }
             }
         }
     }

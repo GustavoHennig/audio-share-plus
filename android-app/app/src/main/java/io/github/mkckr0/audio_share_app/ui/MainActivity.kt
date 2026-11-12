@@ -29,8 +29,12 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.os.bundleOf
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -52,7 +56,30 @@ class MainActivity : ComponentActivity() {
 
     private val tag = MainActivity::class.simpleName
 
-    private lateinit var _mediaControllerFuture: ListenableFuture<MediaController>
+    private var _mediaController: MediaController? = null
+    private var _mediaControllerFuture: ListenableFuture<MediaController>? = null
+
+    // Whether playback is running. The session is released while playback is
+    // stopped when Bluetooth media buttons are disabled, so the controller can
+    // disconnect at any time and is reconnected on demand.
+    var playbackStarted by mutableStateOf(false)
+        private set
+
+    private val _stateListener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            playbackStarted = playWhenReady
+        }
+    }
+
+    private val _controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            Log.d(tag, "media controller disconnected")
+            if (controller === _mediaController) {
+                _mediaController = null
+                playbackStarted = false
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,13 +108,6 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
 
-        // create MediaController
-        val sessionToken =
-            SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        _mediaControllerFuture = MediaController.Builder(this, sessionToken)
-            .setConnectionHints(bundleOf("src" to "MainActivity"))
-            .buildAsync()
-
         // auto start playback
         MainScope().launch {
             val appSettings = appSettingsDataStore.data.first()
@@ -105,14 +125,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // keep the started state in sync while visible; this also reconnects the
+        // controller if the session was released while playback was stopped
+        MainScope().launch {
+            awaitMediaController()
+        }
+    }
+
     override fun onDestroy() {
-        MediaController.releaseFuture(_mediaControllerFuture)
+        _mediaController?.run {
+            runCatching { removeListener(_stateListener) }
+            release()
+        }
+        _mediaController = null
+        _mediaControllerFuture?.let { MediaController.releaseFuture(it) }
+        _mediaControllerFuture = null
 
         super.onDestroy()
     }
 
+    private fun buildMediaControllerFuture(): ListenableFuture<MediaController> {
+        val sessionToken =
+            SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        return MediaController.Builder(this, sessionToken)
+            .setConnectionHints(bundleOf("src" to "MainActivity"))
+            .setListener(_controllerListener)
+            .buildAsync()
+    }
+
     suspend fun awaitMediaController(): MediaController {
-        return _mediaControllerFuture.await()
+        _mediaController?.let { return it }
+        val future = _mediaControllerFuture ?: buildMediaControllerFuture().also {
+            _mediaControllerFuture = it
+        }
+        val controller = future.await()
+        if (_mediaControllerFuture === future) {
+            _mediaControllerFuture = null
+        }
+        if (_mediaController !== controller) {
+            _mediaController?.run {
+                runCatching { removeListener(_stateListener) }
+            }
+            _mediaController = controller
+            controller.addListener(_stateListener)
+        }
+        playbackStarted = controller.playWhenReady
+        return controller
     }
 
     override fun onNewIntent(intent: Intent) {
