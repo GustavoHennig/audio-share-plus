@@ -45,8 +45,10 @@ import io.github.mkckr0.audio_share_app.model.AppSettingsKeys
 import io.github.mkckr0.audio_share_app.model.appSettingsDataStore
 import io.github.mkckr0.audio_share_app.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -59,31 +61,62 @@ class PlaybackService : MediaSessionService() {
     private val scope: CoroutineScope = MainScope()
 
     // When enabled, media button events (e.g. play/pause from a Bluetooth headset)
-    // are consumed by the session callback and never reach the player.
+    // are consumed by the session callback and never reach the player. The session
+    // is also released while playback is stopped, so the system stops routing media
+    // buttons here and other apps can receive them again.
     @Volatile
     private var mediaButtonsDisabled = false
 
+    private var releaseSessionJob: Job? = null
+
     companion object {
         const val ACTION_STOP_SERVICE = "action_stop_service"
+
+        // How long to keep a rebuilt but idle session before releasing it again,
+        // so short-lived UI connections (quick settings tile, opening the app)
+        // can still talk to the player.
+        const val SESSION_RELEASE_DELAY_MS = 3000L
     }
 
     private val customCommandStop = SessionCommand(ACTION_STOP_SERVICE, Bundle.EMPTY)
 
-    @OptIn(UnstableApi::class)
     override fun onCreate() {
         Log.d(tag, "onCreate")
         super.onCreate()
         scope.launch {
+            var firstEmission = true
             appSettingsDataStore.data
                 .map {
                     it[booleanPreferencesKey(AppSettingsKeys.DISABLE_BLUETOOTH_MEDIA_BUTTONS)] ?: false
                 }
-                .collect {
-                    Log.d(tag, "mediaButtonsDisabled=$it")
-                    mediaButtonsDisabled = it
+                .collect { value ->
+                    // The field starts as false on every service instance, so the first
+                    // emission of the stored value must not be treated as a toggle.
+                    val changed = !firstEmission && value != mediaButtonsDisabled
+                    firstEmission = false
+                    Log.d(tag, "mediaButtonsDisabled=$value (changed=$changed)")
+                    mediaButtonsDisabled = value
+                    if (!value) {
+                        releaseSessionJob?.cancel()
+                        releaseSessionJob = null
+                    } else {
+                        // The first emission happens right after this service (and often
+                        // the session) was created, e.g. when the user taps play. Give the
+                        // session the same grace period as a fresh build instead of
+                        // releasing it immediately.
+                        maybeReleaseSession(if (changed) 0 else SESSION_RELEASE_DELAY_MS)
+                    }
                 }
         }
-        mediaSession = MediaSession.Builder(this, AudioPlayer(this))
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun buildSession() {
+        if (mediaSession != null) {
+            return
+        }
+        val player = AudioPlayer(this)
+        mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(
                 PendingIntent.getActivity(
                     applicationContext,
@@ -172,13 +205,58 @@ class PlaybackService : MediaSessionService() {
                 }
             })
             .build()
-        mediaSession!!.player.addListener(object : Player.Listener {
+        player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     TileService.requestListeningState(this@PlaybackService, ComponentName(this@PlaybackService, QsTileService::class.java))
                 }
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_IDLE) {
+                    // Playback stopped: free the system media button session claim so
+                    // Bluetooth buttons reach other apps again.
+                    maybeReleaseSession(0)
+                } else {
+                    releaseSessionJob?.cancel()
+                    releaseSessionJob = null
+                }
+            }
         })
+        if (player.playbackState == Player.STATE_IDLE) {
+            // Built without playing (e.g. the app was opened or the tile was touched
+            // while stopped): release it again shortly unless playback starts.
+            maybeReleaseSession(SESSION_RELEASE_DELAY_MS)
+        }
+    }
+
+    private fun maybeReleaseSession(delayMs: Long) {
+        releaseSessionJob?.cancel()
+        releaseSessionJob = null
+        if (!mediaButtonsDisabled) {
+            return
+        }
+        val session = mediaSession ?: return
+        if (session.player.playbackState != Player.STATE_IDLE) {
+            return
+        }
+        releaseSessionJob = scope.launch {
+            delay(delayMs)
+            releaseSession()
+        }
+    }
+
+    private fun releaseSession() {
+        releaseSessionJob?.cancel()
+        releaseSessionJob = null
+        val session = mediaSession ?: return
+        if (session.player.playbackState != Player.STATE_IDLE) {
+            return
+        }
+        Log.d(tag, "release media session (idle, bluetooth media buttons disabled)")
+        mediaSession = null
+        session.player.release()
+        session.release()
     }
 
     override fun onDestroy() {
@@ -193,6 +271,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        if (mediaSession == null) {
+            // Only bring the session back for our own UI controllers. Media button
+            // intents from the system must not recreate it while the user asked for
+            // Bluetooth media buttons to be ignored.
+            val isAppController = controllerInfo.connectionHints.getString("src") != null
+            if (isAppController || !mediaButtonsDisabled) {
+                Log.d(tag, "onGetSession buildSession (appController=$isAppController)")
+                buildSession()
+            }
+        }
         return mediaSession
     }
 
