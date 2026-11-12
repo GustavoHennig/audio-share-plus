@@ -153,10 +153,10 @@ class AudioPlayer(val context: Context) : SimpleBasePlayer(Looper.getMainLooper(
                 _state = state.buildUpon()
                     .setPlayWhenReady(false, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
                     .build()
+                retryScope.coroutineContext.cancelChildren()
                 netClient.stop()
                 releaseAudio()
                 releaseWifiLock()
-                retryScope.coroutineContext.cancelChildren()
                 message = context.getString(R.string.label_paused)
             }
         }
@@ -205,6 +205,12 @@ class AudioPlayer(val context: Context) : SimpleBasePlayer(Looper.getMainLooper(
         }
 
         override suspend fun onReceiveAudioFormat(format: Client.AudioFormat) {
+            if (!_state.playWhenReady) {
+                // A reconnect finished after the user paused: don't start audio.
+                Log.d(tag, "onReceiveAudioFormat ignored (paused)")
+                netClient.stop()
+                return
+            }
             val encoding = when (format.encoding) {
                 Client.AudioFormat.Encoding.ENCODING_PCM_FLOAT -> AudioFormat.ENCODING_PCM_FLOAT
                 Client.AudioFormat.Encoding.ENCODING_PCM_8BIT -> AudioFormat.ENCODING_PCM_8BIT
@@ -404,6 +410,11 @@ class AudioPlayer(val context: Context) : SimpleBasePlayer(Looper.getMainLooper(
                     log("$reason, ${context.getString(R.string.label_retry).format(wait)}")
                     delay(1.seconds)
                     --wait
+                }
+
+                if (!_state.playWhenReady) {
+                    // The user paused or stopped while the retry was counting down.
+                    return@launch
                 }
 
                 _state = state.buildUpon()
