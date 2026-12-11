@@ -41,6 +41,9 @@
     <string name="label_dynamic_color_from_seed_color">从种子颜色获得动态颜色</string>
     <string name="label_color_is_invalid">颜色无效</string>
     <string name="label_notification">通知</string>
+    <string name="label_playback_notification">播放通知</string>
+    <string name="label_playback_notification_on">播放时显示媒体通知，并在后台保持播放</string>
+    <string name="label_playback_notification_off">无通知；应用在后台时播放可能停止</string>
     <string name="label_notification_settings">通知设置</string>
     <string name="label_update">更新</string>
     <string name="label_auto_check_for_update">自动检查更新</string>
