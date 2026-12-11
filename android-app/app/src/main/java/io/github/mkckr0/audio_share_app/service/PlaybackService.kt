@@ -16,8 +16,10 @@
 
 package io.github.mkckr0.audio_share_app.service
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -36,6 +38,7 @@ import androidx.media3.session.CommandButton.SLOT_BACK
 import androidx.media3.session.CommandButton.SLOT_BACK_SECONDARY
 import androidx.media3.session.CommandButton.SLOT_FORWARD
 import androidx.media3.session.CommandButton.SLOT_FORWARD_SECONDARY
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder
 import androidx.media3.session.MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
@@ -69,6 +72,14 @@ class PlaybackService : MediaSessionService() {
     // buttons here and other apps can receive them again.
     @Volatile
     private var mediaButtonsDisabled = false
+
+    // MediaSessionService promotes itself to a foreground service and posts a "Now
+    // playing" media notification whenever playback is active. When this setting is
+    // off, the notification update is skipped entirely: no notification and no
+    // foreground state. Playback then relies on the bound service and the system may
+    // stop it while the app is in the background.
+    @Volatile
+    private var showPlaybackNotification = false
 
     private var releaseSessionJob: Job? = null
 
@@ -118,6 +129,45 @@ class PlaybackService : MediaSessionService() {
                         maybeReleaseSession(if (changed) 0 else SESSION_RELEASE_DELAY_MS)
                     }
                 }
+        }
+        scope.launch {
+            var firstEmission = true
+            appSettingsDataStore.data
+                .map {
+                    it[booleanPreferencesKey(AppSettingsKeys.SHOW_PLAYBACK_NOTIFICATION)] ?: false
+                }
+                .collect { value ->
+                    // The field starts as false on every service instance, so the first
+                    // emission of the stored value must not be treated as a toggle.
+                    val changed = !firstEmission && value != showPlaybackNotification
+                    firstEmission = false
+                    Log.d(tag, "showPlaybackNotification=$value (changed=$changed)")
+                    showPlaybackNotification = value
+                    if (changed) {
+                        if (value) {
+                            // Turned on while playing: show the notification right away
+                            // instead of waiting for the next playback event.
+                            maybeShowPlaybackNotification()
+                        } else {
+                            // Turned off while playing: remove the notification the
+                            // default provider had already posted and leave the
+                            // foreground state.
+                            removePlaybackNotification()
+                        }
+                    }
+                }
+        }
+    }
+
+    /**
+     * MediaSessionService calls this whenever the media notification should be shown,
+     * updated or cancelled, and promotes itself to a foreground service with it.
+     * Skipping the default implementation keeps both away when the setting is off;
+     * the service then stays a plain bound service.
+     */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        if (showPlaybackNotification) {
+            super.onUpdateNotification(session, startInForegroundRequired)
         }
     }
 
@@ -283,6 +333,29 @@ class PlaybackService : MediaSessionService() {
         mediaSession = null
         session.player.release()
         session.release()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun maybeShowPlaybackNotification() {
+        val session = mediaSession ?: return
+        val player = session.player
+        val state = player.playbackState
+        // Mirror MediaNotificationManager.shouldRunInForeground: only promote to
+        // foreground while playback is actually active.
+        if ((state == Player.STATE_BUFFERING || state == Player.STATE_READY) && player.playWhenReady) {
+            onUpdateNotification(session, true)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun removePlaybackNotification() {
+        // Leave the foreground state and drop the notification, even if it had been
+        // detached from the foreground service (e.g. while playback was paused).
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
     }
 
     override fun onDestroy() {

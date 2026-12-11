@@ -41,6 +41,9 @@
     <string name="label_dynamic_color_from_seed_color">Dynamic color from seed color</string>
     <string name="label_color_is_invalid">color is invalid</string>
     <string name="label_notification">Notification</string>
+    <string name="label_playback_notification">Playback notification</string>
+    <string name="label_playback_notification_on">Shows a media notification while playing and keeps playback alive in the background</string>
+    <string name="label_playback_notification_off">No notification; playback may stop when the app is in the background</string>
     <string name="label_notification_settings">Notification settings</string>
     <string name="label_update">Update</string>
     <string name="label_auto_check_for_update">Auto check for update</string>

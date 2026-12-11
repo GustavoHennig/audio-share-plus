@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayCircle
@@ -185,8 +186,16 @@ fun SettingsScreen() {
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            PreferenceCategory(context.getString(R.string.label_notification)) {
+        PreferenceCategory(context.getString(R.string.label_notification)) {
+            SwitchPreference(
+                icon = Icons.Default.MusicNote,
+                key = AppSettingsKeys.SHOW_PLAYBACK_NOTIFICATION,
+                title = context.getString(R.string.label_playback_notification),
+                defaultValue = context.getBoolean(R.bool.default_show_playback_notification),
+                summaryOn = context.getString(R.string.label_playback_notification_on),
+                summaryOff = context.getString(R.string.label_playback_notification_off),
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Preference(
                     icon = Icons.Default.Notifications,
                     title = context.getString(R.string.label_notification_settings),
